@@ -706,7 +706,7 @@ class CS3IPlayer : IPlayer {
             exoPlayer?.currentPosition?.also { pos ->
                 // This seems to properly refresh all subtitles
                 // It needs to be done as all subtitle cues with timings are pre-processed
-                currentTextRenderer?.resetPosition(pos, false)
+                currentTextRenderer?.resetPosition(pos)
             }
         }
     }
@@ -1433,7 +1433,7 @@ class CS3IPlayer : IPlayer {
                                     enableAudioTrackPlaybackParams: Boolean
                                 ) = DefaultAudioSink.Builder(ctx)
                                     .setEnableFloatOutput(enableFloatOutput)
-                                    .setEnableAudioOutputPlaybackParameters(
+                                    .setEnableAudioTrackPlaybackParams(
                                         enableAudioTrackPlaybackParams
                                     )
                                     .setAudioProcessors(arrayOf<AudioProcessor>(activeCompressor))

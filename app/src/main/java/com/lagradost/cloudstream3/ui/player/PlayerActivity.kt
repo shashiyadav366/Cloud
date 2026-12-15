@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.util.UnstableApi
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.isInPipMode
 import com.lagradost.cloudstream3.utils.LinkBlocker
 import com.lagradost.cloudstream3.utils.UIHelper.enableEdgeToEdgeCompat
 
@@ -47,7 +48,7 @@ class PlayerActivity : AppCompatActivity() {
      * [isInPictureInPictureMode] is true, so the runnable is a no-op.
      */
     private val pipCloseRunnable = Runnable {
-        if (wasInPip && !isInPictureInPictureMode && !isActivityResumed) {
+        if (wasInPip && !isInPipMode() && !isActivityResumed) {
             // Release the player (not just pause) so an in-flight notification
             // play/pause action cannot resume playback.
             resolveGeneratorPlayer()?.closePlayerForActivityDestroy()

@@ -44,6 +44,7 @@ import com.lagradost.cloudstream3.CommonActivity.keyEventListener
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.enterPip
+import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.isInPipMode
 import com.lagradost.cloudstream3.ui.player.PlayerPipHelper.isPIPPossible
 import com.lagradost.cloudstream3.databinding.FragmentPlayerBinding
 import com.lagradost.cloudstream3.databinding.PlayerCustomLayoutBinding
@@ -206,7 +207,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
         val metadataScrim = playerBinding?.playerMetadataScrim ?: return
         val ctx = metadataScrim.context ?: return
 
-        val isInPip = activity?.isInPictureInPictureMode == true
+        val isInPip = activity?.isInPipMode() == true
 
         if (!ctx.shouldShowPlayerMetadata() || isInPip) {
             metadataScrim.isVisible = false

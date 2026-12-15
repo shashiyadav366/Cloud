@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.network
 
+import android.os.Build
 import okhttp3.Dns
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -9,9 +10,11 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import java.util.concurrent.ThreadLocalRandom
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLParameters
+import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -58,11 +61,19 @@ class DnsOverTls internal constructor(
         val socket = socketFactory.createSocket() as SSLSocket
         try {
             socket.connect(InetSocketAddress(serverAddress, DNS_PORT), connectTimeoutMs)
-            socket.sslParameters = SSLParameters().apply {
-                serverNames = listOf(SNIHostName(serverName))
-                endpointIdentificationAlgorithm = "HTTPS"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                socket.sslParameters = SSLParameters().apply {
+                    serverNames = listOf(SNIHostName(serverName))
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
             }
             socket.startHandshake()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                val session: SSLSession = socket.session
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(serverName, session)) {
+                    throw IOException("DoT server certificate does not match $serverName")
+                }
+            }
 
             val output = socket.getOutputStream()
             val input = socket.getInputStream()

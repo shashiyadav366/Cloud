@@ -266,6 +266,7 @@ object PluginManager {
             if (file.exists() && !file.delete()) {
                 Log.w(TAG, "Failed to delete ignored plugin file: ${data.filePath}")
             }
+            PluginDexCompat.deleteCompatFiles(file)
             unloadPlugin(file.absolutePath)
             deletePluginData(data)
         }
@@ -300,6 +301,7 @@ object PluginManager {
         return try {
             if (file.delete()) {
                 unloadPlugin(file.absolutePath)
+                PluginDexCompat.deleteCompatFiles(file)
                 list.forEach { deletePluginData(it) }
                 true
             } else {
@@ -1117,7 +1119,9 @@ object PluginManager {
      */
     suspend fun hardDeletePlugin(data: PluginData) {
         unloadPlugin(data.filePath)
-        runCatching { File(data.filePath).delete() }
+        val file = File(data.filePath)
+        runCatching { file.delete() }
+        PluginDexCompat.deleteCompatFiles(file)
         deletePluginData(data)
     }
 

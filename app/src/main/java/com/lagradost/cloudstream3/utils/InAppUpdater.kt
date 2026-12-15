@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.NameNotFoundException
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -36,6 +37,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 
 /**
  * Builds the headers used to talk to the GitHub API. If the user has set a
@@ -63,10 +65,11 @@ private fun githubHeaders(context: Context, accept: String): Map<String, String>
 
 object InAppUpdater {
     private const val GITHUB_USER_NAME = "shashiyadav366"
-    private const val GITHUB_REPO = "cloudstream"
+    private const val GITHUB_REPO = "Cloud"
 
     private const val PRERELEASE_PACKAGE_NAME = "com.lagradost.cloudstream3.prerelease"
     private const val LOG_TAG = "InAppUpdater"
+    private const val MIN_VALID_APK_SIZE = 1_000_000L // 1 MB min before we consider it an APK
 
     private fun assetDownloadUrl(asset: GithubAsset) =
         "https://api.github.com/repos/$GITHUB_USER_NAME/$GITHUB_REPO/releases/assets/${asset.id}"
@@ -233,7 +236,14 @@ object InAppUpdater {
                 it.name.startsWith(appUpdateName) && it.extension == appUpdateSuffix
             }?.forEach { deleteFileOnExit(it) }
 
-            val downloadedFile = File.createTempFile(appUpdateName, ".$appUpdateSuffix")
+            // On Android 5 the package installer cannot read APKs from the app's
+            // private cache dir, which surfaces as a misleading "parse error"
+            // even though the file is valid. Write to the external files dir
+            // (readable by the installer) when available so the legacy path works.
+            val targetDir = getExternalFilesDir(null) ?: cacheDir
+            val downloadedFile = File.createTempFile(
+                appUpdateName, ".$appUpdateSuffix", targetDir
+            )
             val sink: BufferedSink = downloadedFile.sink().buffer()
 
             updateLock.withLock {
@@ -244,10 +254,27 @@ object InAppUpdater {
                 if (!response.isSuccessful || badContentType) {
                     Log.d(LOG_TAG, "Update download failed (${response.code}) from $url")
                     sink.close()
+                    deleteFileOnExit(downloadedFile)
                     return false
                 }
                 sink.writeAll(response.body.source())
                 sink.close()
+
+                // Guard against installing a corrupt/truncated/JSON-error body.
+                // A valid APK is a ZIP and must start with PK\x03\x04 and be a
+                // reasonable size; otherwise Android would throw
+                // "problem parsing the package" when the installer opens it.
+                if (downloadedFile.length() < MIN_VALID_APK_SIZE ||
+                    !downloadedFile.isValidApk()
+                ) {
+                    Log.e(
+                        LOG_TAG,
+                        "Update download was not a valid APK (${downloadedFile.length()} bytes) from $url"
+                    )
+                    deleteFileOnExit(downloadedFile)
+                    return false
+                }
+
                 openApk(this, Uri.fromFile(downloadedFile))
             }
 
@@ -260,16 +287,56 @@ object InAppUpdater {
 
     private fun openApk(context: Context, uri: Uri) = safe {
         val path = uri.path ?: return@safe
-        val contentUri = FileProvider.getUriForFile(
-            context, BuildConfig.APPLICATION_ID + ".provider", File(path)
-        )
+
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-            data = contentUri
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // explicit MIME type is required for the package installer to
+            // resolve the intent, otherwise it throws ActivityNotFoundException
+            setDataAndType(uriForInstall(context, File(path)), "application/vnd.android.package-archive")
         }
-        context.startActivity(installIntent)
+
+        // On Android 5 the package installer reads a file:// URI directly (the
+        // file lives in our external files dir so it is readable). On Android 7+
+        // file:// URIs are blocked, so we must use a FileProvider content:// URI.
+        installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+        if (installIntent.resolveActivity(context.packageManager) != null) {
+            try {
+                context.startActivity(installIntent)
+                return@safe
+            } catch (e: Exception) {
+                logError(e)
+            }
+        }
+
+        // Last-resort: ACTION_INSTALL_PACKAGE
+        try {
+            val installIntent2 = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setDataAndType(uriForInstall(context, File(path)), "application/vnd.android.package-archive")
+            }
+            context.startActivity(installIntent2)
+        } catch (e: Exception) {
+            logError(e)
+            Log.e(LOG_TAG, "No activity found to handle APK install for $path", e)
+        }
+    }
+
+    // Returns a file:// URI on Android 5 (readable by the installer from
+    // external storage) and a FileProvider content:// URI on Android 7+.
+    private fun uriForInstall(context: Context, file: File): Uri {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            return Uri.fromFile(file)
+        }
+        return try {
+            FileProvider.getUriForFile(
+                context, BuildConfig.APPLICATION_ID + ".provider", file
+            )
+        } catch (e: Exception) {
+            logError(e)
+            Uri.fromFile(file)
+        }
     }
 
     fun Activity.installPreReleaseIfNeeded() = ioSafe {
@@ -413,5 +480,19 @@ object InAppUpdater {
         }
     } catch (_: IOException) {
         null
+    }
+
+    // A valid APK is a ZIP archive, so its first four bytes are the PK\x03\x04
+    // local-file-header magic. A corrupt/handled-as-error download (e.g. a JSON
+    // "Not Found" body from a private repo, or a truncated transfer) won't have it.
+    private fun File.isValidApk(): Boolean = try {
+        RandomAccessFile(this, "r").use { raf ->
+            val magic = ByteArray(4)
+            val read = raf.read(magic)
+            val pk = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+            read == 4 && magic.contentEquals(pk)
+        }
+    } catch (_: Exception) {
+        false
     }
 }

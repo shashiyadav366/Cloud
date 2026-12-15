@@ -56,7 +56,10 @@ fun LogcatDialog(dismiss: () -> Unit) {
             isLoading = true
 
             // https://developer.android.com/studio/command-line/logcat
-            val process = Runtime.getRuntime().exec("logcat --binary -d")
+            // Use the short option (-B); the long option (--binary) is not supported
+            // by logcat on older Android versions (API < 24), where it exits without
+            // printing anything, leaving the log list empty.
+            val process = Runtime.getRuntime().exec("logcat -B -d")
             val items = arrayListOf<LogcatItem>()
             LogcatBinaryParser(process.inputStream).use { parser ->
                 while (true) {

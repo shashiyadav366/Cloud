@@ -46,7 +46,7 @@ object GithubReleases : GithubRepository {
     )
 
     const val APK_USERNAME = "shashiyadav366"
-    const val APK_REPOSITORY = "cloudstream"
+    const val APK_REPOSITORY = "cloud"
     const val APK_PRERELEASE = "pre-release"
     const val APK_CONTENT_TYPE = "application/vnd.android.package-archive"
 

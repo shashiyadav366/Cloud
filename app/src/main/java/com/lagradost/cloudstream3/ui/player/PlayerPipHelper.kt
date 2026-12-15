@@ -62,6 +62,15 @@ object PlayerPipHelper {
                 // Might have been disabled by the user
                 this.hasPIPPermission()
 
+    /**
+     * Android's [Activity.isInPictureInPictureMode] only exists on N+ (Android 7).
+     * On older devices the method is missing from the platform Activity class (and
+     * androidx FragmentActivity does not define it either), so calling it directly
+     * throws a NoSuchMethodError. Always gate the call behind the SDK check.
+     */
+    fun Activity.isInPipMode(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+
     /** Is pip enabled in the OS settings? */
     private fun Context.hasPIPPermission(): Boolean {
         val appOps =
@@ -190,7 +199,7 @@ fun updatePIPModeActions(
     }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-        activity.isInPictureInPictureMode
+        activity.isInPipMode()
     ) {
         activity.finishAndRemoveTask()
     }
@@ -207,7 +216,7 @@ fun enterPip(activity: Activity?) {
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
         activity.isPIPPossible() &&
-        !activity.isInPictureInPictureMode
+        !activity.isInPipMode()
     ) {
         safe {
             activity.enterPictureInPictureMode()

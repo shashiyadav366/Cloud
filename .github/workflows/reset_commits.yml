@@ -19,8 +19,8 @@ jobs:
 
       - name: Create squashed commit
         run: |
-          BASE="a005b92dd3b75914bec7a56b14cde20c361a5a47"
-          CURRENT="bec0a2c51b4099c21d66e887dbd5e968fbc73714"
+          BASE="4abe10f8c36771be952452f0ab21c17528bd0dac"
+          CURRENT="d7753c7164572e53620f24ba6c2da3e8a120bf5d"
 
           echo "Base:"
           git show --no-patch --oneline "$BASE"
@@ -43,7 +43,7 @@ jobs:
 
           # Create commit message
           cat > /tmp/commit_message <<'EOF'
-          Auto Update App
+          Upstream Recloudstream + Customisation + Android 5:Compatibility for Tv
 
           
           
