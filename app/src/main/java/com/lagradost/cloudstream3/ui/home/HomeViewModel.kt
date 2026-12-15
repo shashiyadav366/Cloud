@@ -1533,8 +1533,15 @@ class HomeViewModel : ViewModel() {
                 // that same instance instead of switching Home to the fallback section
                 // and back again when the plugin finishes loading.
                 val showingApi = currentApi
+                // Never reuse the in-app live provider after its toggle was turned
+                // off: it is unregistered, so Home must fall through to the first
+                // installed provider below instead of reloading the removed instance.
+                val showingDisabledCls =
+                    showingApi is CustomLiveStreamProvider &&
+                        context?.let { !CustomLiveStreamVisibility.isEnabled(it) } == true
                 if (
                     showingApi != null &&
+                        !showingDisabledCls &&
                         currentPage is Resource.Success &&
                         showingApi.name == preferredApiName &&
                         (requestedSource == null || showingApi.sourcePlugin == requestedSource)
