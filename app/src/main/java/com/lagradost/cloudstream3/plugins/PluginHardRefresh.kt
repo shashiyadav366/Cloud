@@ -22,12 +22,12 @@ import java.io.File
  */
 object PluginHardRefresh {
 
-    private suspend fun fetchFreshPlugins(): List<PluginWrapper> {
+    private suspend fun fetchFreshPlugins(cacheMinutes: Int = 15): List<PluginWrapper> {
         val repositories = (RepositoryManager.getRepositories() + PREBUILT_REPOSITORIES)
             .distinctBy { it.url }
 
         return repositories.amap { repository ->
-            RepositoryManager.getRepoPlugins(repository, cacheMinutes = 0).orEmpty()
+            RepositoryManager.getRepoPlugins(repository, cacheMinutes = cacheMinutes).orEmpty()
         }.flatten()
             .filter { it.plugin.url.isNotBlank() }
             .distinctBy { it.plugin.url + it.plugin.internalName }
@@ -47,6 +47,8 @@ object PluginHardRefresh {
         val installed = PluginManager.getPluginsOnline()
         if (installed.isEmpty()) return false
 
+        // Startup check uses the 15-minute repository cache instead of forcing a
+        // network fetch of every repository on each cold start (slow TVs).
         val freshPlugins = fetchFreshPlugins()
         val installedByKey = installed.associateBy { it.internalName to it.url }
 
@@ -125,7 +127,8 @@ object PluginHardRefresh {
             main { showToast(R.string.hard_refresh_plugins_start, Toast.LENGTH_LONG) }
         }
 
-        val freshPlugins = fetchFreshPlugins()
+        // Explicit user action: bypass the repository HTTP cache.
+        val freshPlugins = fetchFreshPlugins(cacheMinutes = 0)
         val installedKeys = PluginManager.getPluginsOnline()
             .map { it.internalName to it.url }
             .toSet()

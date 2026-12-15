@@ -1661,8 +1661,13 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     override fun onBindingCreated(binding: FragmentPlayerBinding, savedInstanceState: Bundle?) {
         // Set up playerBinding before super initializes the player
         // (brightness overlay is now injected by PlayerView.initialize())
+        // On TV the exo_progress view may be a plain DefaultTimeBar (see TV
+        // layout), which the phone binding cannot cast to LivePreviewTimeBar;
+        // keep going with a null binding instead of crashing on creation.
         playerBinding =
-            PlayerCustomLayoutBinding.bind(binding.root.findViewById(R.id.player_holder))
+            runCatching {
+                PlayerCustomLayoutBinding.bind(binding.root.findViewById(R.id.player_holder))
+            }.getOrNull()
 
         super.onBindingCreated(binding, savedInstanceState)
 

@@ -8,6 +8,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
@@ -63,6 +64,22 @@ class ExceptionHandler(
 ) : Thread.UncaughtExceptionHandler {
 
     override fun uncaughtException(thread: Thread, error: Throwable) {
+        // A background (plugin/network/image) thread dying must not throw the user
+        // out of the app: pooled threads are replaced and the failed operation
+        // surfaces its own error. Only main-thread crashes and fatal errors
+        // (OOM / stack overflow, where continuing risks corruption) take the
+        // fatal path below — write last_error, restart, exit.
+        val isMainThread = thread === Looper.getMainLooper()?.thread
+        val isFatalError = error is OutOfMemoryError || error is StackOverflowError
+        if (!isMainThread && !isFatalError) {
+            Log.e(
+                "ExceptionHandler",
+                "Background thread exception swallowed on ${thread.name} " +
+                    "(currently loading: ${PluginManager.currentlyLoading ?: "none"})",
+                error,
+            )
+            return
+        }
         try {
             val threadId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                 thread.threadId()

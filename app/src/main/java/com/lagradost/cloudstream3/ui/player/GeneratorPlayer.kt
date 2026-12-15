@@ -3804,8 +3804,24 @@ fun closePlayerForActivityDestroy() {
 
 
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Initialize here, not only in onBindingCreated: if binding creation
+        // fails (e.g. player layout inflation on very old TVs), lifecycle
+        // callbacks like onSaveInstanceState must not crash on an
+        // uninitialized lateinit property.
+        viewModel = ViewModelProvider(this)[PlayerGeneratorViewModel::class.java]
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putInt("index", viewModel.episodeIndex)
+        outState.putInt(
+            "index",
+            if (::viewModel.isInitialized) {
+                viewModel.episodeIndex
+            } else {
+                arguments?.getInt("index", 0) ?: 0
+            },
+        )
         outState.putBoolean("incognito", isIncognito)
         super.onSaveInstanceState(outState)
     }

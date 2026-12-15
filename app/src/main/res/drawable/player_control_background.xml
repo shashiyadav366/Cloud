@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawable counterpart of @color/player_control_background for use as a
+     background/windowBackground. Android 5 (API 21/22) cannot parse a color
+     state list as a drawable ("<item> tag requires a 'drawable' attribute"),
+     which crashed player layout inflation on old TVs. The shape is opaque;
+     the color version keeps the 0.75 alpha for color-only usages. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="?attr/primaryBlackBackground" />
+        </shape>
+    </item>
+</selector>

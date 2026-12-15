@@ -188,7 +188,9 @@ import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamTheme
 import com.lagradost.safefile.SafeFile
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -1024,24 +1026,39 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     mainPluginsLoadedEvent.invoke(false)
                 }
 
-                // 3. Remaining online plugins.
-                if (preferences.getBoolean(
-                        getString(R.string.auto_update_plugins_key),
-                        true
-                    )
-                ) {
-                    ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@MainActivity)
-                    afterPluginsLoadedEvent.invoke(false)
-                    PluginHardRefresh.runIfNeeded(this@MainActivity)
-                } else {
-                    ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@MainActivity)
-                }
-
-                // 4. Local plugins last.
-                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
-                    this@MainActivity,
-                    false
+                // 3+4. Remaining online and local plugins in parallel, as upstream
+                // does with nested ioSafe branches. Sequential loading delayed local
+                // plugins (e.g. FibWatch) by every online batch plus the update
+                // check on slow TVs. Supervisor scope keeps one branch's failure
+                // from cancelling the other, and the finally latch below still
+                // runs only after both branches finish.
+                val autoUpdatePlugins = preferences.getBoolean(
+                    getString(R.string.auto_update_plugins_key),
+                    true
                 )
+                supervisorScope {
+                    val onlineJob = async {
+                        runCatching {
+                            if (autoUpdatePlugins) {
+                                ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@MainActivity)
+                                afterPluginsLoadedEvent.invoke(false)
+                                PluginHardRefresh.runIfNeeded(this@MainActivity)
+                            } else {
+                                ___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@MainActivity)
+                            }
+                        }.onFailure { logError(it) }
+                    }
+                    val localJob = async {
+                        runCatching {
+                            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(
+                                this@MainActivity,
+                                false
+                            )
+                        }.onFailure { logError(it) }
+                    }
+                    onlineJob.await()
+                    localJob.await()
+                }
             } finally {
                 // Download queue and Home must never wait on a skipped/late load.
                 PluginManager.markPluginsLoaded()

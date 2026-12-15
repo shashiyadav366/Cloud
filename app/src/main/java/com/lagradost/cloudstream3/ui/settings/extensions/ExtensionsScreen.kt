@@ -690,9 +690,14 @@ object ExtensionsScreen : Screen {
          * NOT snapTo(0.0f) as snapTo is 1 recomposition too slow!
          * */
         val itemAlpha = remember(state.pluginFilter.repository) { Animatable(0f) }
+        // Item placement/fade animations cost real frame time on slow TVs when
+        // scrolling with a remote; phones keep them, TV renders rows statically.
+        val isTvLayout = isLayout(TV)
         LaunchedEffect(state.pluginFilter.repository) {
-            itemAlpha.snapTo(0.0f)
-            itemAlpha.animateTo(1f)
+            if (!isTvLayout) {
+                itemAlpha.snapTo(0.0f)
+                itemAlpha.animateTo(1f)
+            }
         }
 
         LaunchedEffect(textState.text) {
@@ -744,8 +749,8 @@ object ExtensionsScreen : Screen {
                             plugin = plugin,
                             onAction = onAction,
                             modifier = Modifier
-                                .animateItem()
-                                .graphicsLayer { alpha = itemAlpha.value },
+                                .then(if (isTvLayout) Modifier else Modifier.animateItem())
+                                .graphicsLayer { alpha = if (isTvLayout) 1f else itemAlpha.value },
                             onClick = if (state.pluginFilter.repository != null) {
                                 null
                             } else {
@@ -870,8 +875,8 @@ object ExtensionsScreen : Screen {
                             onAction = onAction,
                             derivedState = derivedState,
                             modifier = Modifier
-                                .animateItem()
-                                .graphicsLayer { alpha = itemAlpha.value }
+                                .then(if (isTvLayout) Modifier else Modifier.animateItem())
+                                .graphicsLayer { alpha = if (isTvLayout) 1f else itemAlpha.value }
                         )
                     }
                 }

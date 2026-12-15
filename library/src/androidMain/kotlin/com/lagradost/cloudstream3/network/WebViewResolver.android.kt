@@ -256,6 +256,10 @@ actual class WebViewResolver actual constructor(
                 webView?.loadUrl(url, headers.toMap())
             } catch (e: Exception) {
                 logError(e)
+                // WebView creation/loading failed (missing or broken WebView on some
+                // TV boxes): exit the wait now instead of spinning for the full
+                // timeout with no WebView behind it.
+                shouldExit = true
             }
         }
 

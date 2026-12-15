@@ -895,6 +895,11 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultLoading.isVisible = data is Resource.Loading
 
                 resultLoadingError.isVisible = data is Resource.Failure
+                if (data is Resource.Failure) {
+                    // TV remotes can only click the focused view, and focus is lost when
+                    // the loading views hide. Put focus on Retry so OK actually reloads.
+                    resultLoadingError.post { resultReloadConnectionerror.requestFocus() }
+                }
                 //resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
             }
         }

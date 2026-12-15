@@ -45,7 +45,53 @@ private interface BaseFragmentHelper<T : ViewBinding> {
         savedInstanceState: Bundle?
     ): View? {
         val layoutId = pickLayout()
-        val root: View? = layoutId?.let { inflater.inflate(it, container, false) }
+        val root: View? = layoutId?.let { id ->
+            try {
+                inflater.inflate(id, container, false)
+            } catch (t: Throwable) {
+                // A TV layout can fail to inflate on very old Android TV boxes when
+                // a view constructor calls a newer-API method. That must never crash
+                // the activity (safe mode): retry with the phone variant of the
+                // same layout (same view ids), and if that also fails, show an
+                // empty placeholder instead of throwing.
+                logError(t)
+                // Record the innermost cause to a file for support: the
+                // InflateException wrapper alone does not say which view/method
+                // is missing on this Android version.
+                runCatching {
+                    java.io.File(
+                        inflater.context.cacheDir,
+                        "inflate_error.txt",
+                    ).writeText(t.stackTraceToString())
+                }
+                val fallbackId = runCatching {
+                    val resources = inflater.context.resources
+                    val entryName = resources.getResourceEntryName(id)
+                    if (!entryName.endsWith("_tv")) {
+                        0
+                    } else {
+                        resources.getIdentifier(
+                            entryName.removeSuffix("_tv"),
+                            "layout",
+                            inflater.context.packageName,
+                        )
+                    }
+                }.getOrDefault(0)
+                if (fallbackId == 0 || fallbackId == id) {
+                    // No fallback layout: return an empty placeholder. Returning
+                    // null here makes FragmentManager throw its "MAJOR BUG /
+                    // was unable to be created correctly" crash on view creation.
+                    android.widget.FrameLayout(inflater.context)
+                } else {
+                    try {
+                        inflater.inflate(fallbackId, container, false)
+                    } catch (t2: Throwable) {
+                        logError(t2)
+                        android.widget.FrameLayout(inflater.context)
+                    }
+                }
+            }
+        }
         _binding = try {
             when (val creator = bindingCreator) {
                 is BaseFragment.BindingCreator.Inflate -> creator.fn(inflater, container, false)
@@ -63,7 +109,11 @@ private interface BaseFragmentHelper<T : ViewBinding> {
             null
         }
 
-        return _binding?.root ?: root
+        // Never return null: FragmentManager crashes fragments whose onCreateView
+        // returns null ("was unable to be created correctly"). An empty
+        // placeholder keeps the screen alive (blank) instead of throwing the
+        // user out of the app when inflation fails.
+        return _binding?.root ?: root ?: android.widget.FrameLayout(inflater.context)
     }
 
     /**

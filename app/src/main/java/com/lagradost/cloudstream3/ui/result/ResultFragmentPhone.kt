@@ -989,6 +989,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 resultLoadingError.isVisible = data is Resource.Failure
                 resultErrorText.isVisible = data is Resource.Failure
                 resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
+                if (data is Resource.Failure) {
+                    // TV remotes can only click the focused view, and focus is lost when
+                    // the loading views hide. Put focus on Retry so OK actually reloads.
+                    // This fragment also covers TV boxes detected as the phone layout.
+                    resultLoadingError.post { resultReloadConnectionerror.requestFocus() }
+                }
 
                 resultTitle.setOnLongClickListener {
                     clipboardHelper(

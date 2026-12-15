@@ -398,9 +398,17 @@ object PluginManager {
      * share casing ("playfy" vs "PlayFy"), so compare case-insensitively. Only widens
      * matching: everything that matched before still matches.
      */
-    private fun matchesApiName(data: PluginData, apiName: String): Boolean =
-        data.internalName.replace("provider", "", ignoreCase = true)
-            .equals(apiName, ignoreCase = true)
+    private fun matchesApiName(data: PluginData, apiName: String): Boolean {
+        // Local plugins are stored under their file name (e.g. "FibWatch.cs3"), so
+        // strip the archive extension too — otherwise the priority single-plugin
+        // load at startup can never match a local plugin by its provider name.
+        val normalized = data.internalName
+            .replace("provider", "", ignoreCase = true)
+            .lowercase()
+            .removeSuffix(".cs3")
+            .removeSuffix(".zip")
+        return normalized.equals(apiName.removeSuffix(".cs3").removeSuffix(".zip"), ignoreCase = true)
+    }
 
     suspend fun loadSinglePlugin(context: Context, apiName: String): Boolean {
         return (getPluginsOnline().firstOrNull { matchesApiName(it, apiName) }
@@ -412,6 +420,22 @@ object PluginManager {
                 savedData
             )
         } ?: false
+    }
+
+    /**
+     * True when a plugin file for [apiName] is installed (and not ignored) even if its
+     * providers have not registered yet. On slow devices a plugin load can take tens of
+     * seconds (dex patching, Cloudflare step in `load()`); callers must not mistake that
+     * transient absence for a genuinely missing provider.
+     */
+    fun isPluginInstalledForApi(apiName: String?): Boolean {
+        if (apiName.isNullOrBlank()) return false
+        return (getPluginsOnline().asSequence() + getPluginsLocal().asSequence())
+            .firstOrNull { data ->
+                matchesApiName(data, apiName) &&
+                    File(data.filePath).isFile &&
+                    !isPluginIgnored(data.internalName, data.url)
+            } != null
     }
 
     /**
@@ -676,6 +700,12 @@ object PluginManager {
                 )
             }
         }
+
+        // Drop dex-compat copies whose plugin was uninstalled or replaced outside the
+        // per-plugin delete hooks, so stale patched archives cannot accumulate on disk.
+        PluginDexCompat.deleteOrphanCompatFiles(
+            getPluginsOnline().map { File(it.filePath).parentFile }.distinct()
+        )
     }
 
     /**
@@ -771,6 +801,8 @@ object PluginManager {
                     }
                 }
             }
+
+        PluginDexCompat.deleteOrphanCompatFiles(listOf(pluginDirectory))
 
         loadedLocalPlugins = true
         afterPluginsLoadedEvent.invoke(forceReload)

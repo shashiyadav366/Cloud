@@ -128,6 +128,41 @@ object PluginDexCompat {
         deleteStaleCompatFiles(file, keep = null)
     }
 
+    /**
+     * Deletes compat copies in [dirs] that no longer belong to a plugin file present in
+     * the same directory (uninstalled/replaced outside the per-plugin delete hooks).
+     * Cheap directory scan; call only when no plugin load is in flight for these dirs.
+     */
+    @Synchronized
+    fun deleteOrphanCompatFiles(dirs: Collection<File?>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) return
+        runCatching {
+            for (dir in dirs.filterNotNull().distinct()) {
+                if (!dir.isDirectory) continue
+                val files = dir.listFiles().orEmpty()
+                val keep = files
+                    .filter { candidate ->
+                        candidate.isFile &&
+                            !candidate.name.contains(COMPAT_MARKER) &&
+                            candidate.extension.lowercase() in PLUGIN_EXTENSIONS
+                    }
+                    .map { compatFileFor(it).name }
+                    .toSet()
+                files
+                    .filter { candidate ->
+                        candidate.isFile &&
+                            candidate.name.contains(COMPAT_MARKER) &&
+                            candidate.name !in keep
+                    }
+                    .forEach { orphan ->
+                        if (orphan.delete()) {
+                            Log.d(TAG, "Deleted orphan dex compat copy: ${orphan.name}")
+                        }
+                    }
+            }
+        }.onFailure { Log.w(TAG, "Could not clean orphan dex compat copies", it) }
+    }
+
     private fun isUsableArchive(file: File): Boolean {
         return runCatching {
             ZipFile(file).use { zip ->
@@ -181,9 +216,12 @@ object PluginDexCompat {
                     val original = zip.getInputStream(entry).use { it.readBytes() }
                     // Cheap short-circuit: most extensions use neither API 24 default method
                     // nor `java.util.Base64`.
-                    if (!original.containsAscii("putIfAbsent") &&
-                        !original.containsAscii("computeIfAbsent") &&
-                        !original.containsAscii("Ljava/util/Base64")) continue
+                    if (!original.containsAnyAscii(
+                            "putIfAbsent",
+                            "computeIfAbsent",
+                            "Ljava/util/Base64",
+                        )
+                    ) continue
 
                     val patched = runCatching { patchDex(original) }.getOrNull()
                     if (patched != null) patchedDex[entry.name] = patched
@@ -255,13 +293,15 @@ object PluginDexCompat {
         return output.isFile && output.length() > 0L
     }
 
-    private fun ByteArray.containsAscii(value: String): Boolean {
-        if (value.isEmpty() || size < value.length) return false
-        val first = value[0].code.toByte()
-        val lastStart = size - value.length
-        var start = 0
-        while (start <= lastStart) {
-            if (this[start] == first) {
+    /** Single-pass version of repeated [containsAscii] scans (one scan of the dex). */
+    private fun ByteArray.containsAnyAscii(vararg values: String): Boolean {
+        if (isEmpty()) return false
+        for (start in indices) {
+            val first = this[start]
+            for (value in values) {
+                if (value.isEmpty()) return true
+                if (value[0].code.toByte() != first) continue
+                if (start + value.length > size) continue
                 var offset = 1
                 while (offset < value.length &&
                     this[start + offset] == value[offset].code.toByte()
@@ -270,7 +310,6 @@ object PluginDexCompat {
                 }
                 if (offset == value.length) return true
             }
-            start++
         }
         return false
     }

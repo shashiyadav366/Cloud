@@ -728,11 +728,10 @@ class HomeViewModel : ViewModel() {
         onGoingLoad?.cancel()
         isCurrentlyLoadingName = api.name
         // Invalidate the previous request synchronously, before its coroutine can
-        // observe itself as current one more time. The generation bump and the
-        // final cache commit share HomeCache's gate: once this new generation is
-        // assigned, an older request can no longer commit its cache entry.
-        val requestId = HomeCache.withCommitGate { loadRequestId.incrementAndGet() }
-        onGoingLoad = load(api, requestId, skipCache, silent)
+        // observe itself as current one more time: once this generation is assigned,
+        // an older request's responses are ignored instead of overwriting this one.
+        val requestId = loadRequestId.incrementAndGet()
+        onGoingLoad = load(api, requestId, silent)
     }
 
     data class ExpandableHomepageList(
@@ -1003,7 +1002,6 @@ class HomeViewModel : ViewModel() {
     private fun load(
         api: MainAPI,
         requestId: Long,
-        skipCache: Boolean = false,
         silent: Boolean = false,
     ): Job = ioSafe {
         // A silent background retry reloads the same provider. Reuse its repository
@@ -1043,31 +1041,15 @@ class HomeViewModel : ViewModel() {
             if (hiddenNormalized.isEmpty()) null
             else { name -> HomeCategorySettings.normalize(name) in hiddenNormalized }
 
-        // Each provider has its own cache entry, so switching to a new plugin
-        // never shows the previous plugin's rows while the new one is fetching.
-        // The cache is always read: skipCache only controls whether it is shown
-        // immediately, not whether its rows may fill a partial fresh response.
-        val cachedResult = ctx?.let {
-            HomeCache.read(it, providerKey)
-        }
-        val cachedValue = cachedResult?.pages
-        val hasCachedCards = cachedValue?.hasHomeCards() == true
-        // Older than the expiry bucket: do not show it up front. It is still kept
-        // as a fallback for when the refresh fails (e.g. offline).
-        val useCacheImmediately =
-            !skipCache && hasCachedCards && cachedResult?.isExpired != true
-
-        // A newer load started while the cache was being read.
+        // No disk cache is read or written: every load fetches fresh data (like
+        // upstream). The in-memory last page of this session only fills
+        // categories that a partial fresh response skipped (see below).
         if (requestId != loadRequestId.get()) return@ioSafe
 
         if (silent) {
             // Background retry: keep the rows and the spinner state the user is
             // looking at. Only the merged result is published below, so a retry
             // cannot blank the home screen or restart the shimmer.
-        } else if (useCacheImmediately && cachedValue != null) {
-            // Rows appear immediately; the request below refreshes them behind.
-            renderHome(api, cachedValue, hiddenNormalized, fromCache = true)
-            _preview.postValue(Resource.Loading())
         } else {
             _page.postValue(Resource.Loading())
             _preview.postValue(Resource.Loading())
@@ -1081,32 +1063,14 @@ class HomeViewModel : ViewModel() {
                 val rawValue = data.value
                 val key = homeCardsKey(api)
                 // The provider may have answered only part of its categories. Keep
-                // the cards that were already on screen for the rows it skipped,
+                // the cards already loaded this session for the rows it skipped,
                 // then let the retry below fill the rest.
                 val fallbackValue = lastHomePages
                     ?.takeIf { lastHomePagesKey == key }
-                    ?: cachedValue
                 val mergedValue = mergeHomePages(rawValue, fallbackValue)
                 val freshHasCards = rawValue.hasHomeCards()
                 val hasCards = mergedValue.hasHomeCards()
                 val isIncomplete = mergedValue.isIncompleteHome()
-                if (ctx != null) {
-                    if (freshHasCards) {
-                        // Cache the merged page so a partial response cannot drop
-                        // cards that were already known for other categories.
-                        HomeCache.write(ctx, providerKey, mergedValue) {
-                            requestId == loadRequestId.get()
-                        }
-                    } else if (!hasCachedCards) {
-                        // Do not keep a headers-only page, but never throw away a
-                        // previously good cache when the provider is briefly empty.
-                        HomeCache.remove(ctx, providerKey) {
-                            requestId == loadRequestId.get()
-                        }
-                    }
-                }
-                // The cache write suspends; a newer load may have started while it
-                // ran. Re-check immediately before publishing this response.
                 if (requestId != loadRequestId.get()) return@ioSafe
 
                 lastHomePagesKey = key
@@ -1139,24 +1103,12 @@ class HomeViewModel : ViewModel() {
                     return@ioSafe
                 }
 
-                // Keeping cached rows is better than replacing them with an error
-                // while the provider is temporarily unreachable or still loading.
-                when {
-                    useCacheImmediately -> publishCachedFallbackPreview()
-                    // Expired cache was hidden while refreshing; show it now as an
-                    // offline fallback instead of an error screen.
-                    hasCachedCards && cachedValue != null -> {
-                        renderHome(api, cachedValue, hiddenNormalized, fromCache = true)
-                        publishCachedFallbackPreview()
-                    }
-
-                    else -> {
-                        @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                        _page.postValue(data!!)
-                        @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
-                        _preview.postValue(data!!)
-                    }
-                }
+                // No cache fallback: a failed load shows the error state (with
+                // Retry), exactly like upstream.
+                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
+                _page.postValue(data!!)
+                @Suppress("UNNECESSARY_NOT_NULL_ASSERTION")
+                _preview.postValue(data!!)
             }
 
             else -> Unit
@@ -1214,10 +1166,11 @@ class HomeViewModel : ViewModel() {
 
     private fun afterPluginsLoaded(forceReload: Boolean) {
         scheduleCustomHomeRefresh(CUSTOM_HOME_REFRESH_DELAY_MS)
-        // Don't force reload on plugin-loaded events — the page already loads with
-        // available plugins, and forcing reposts Resource.Loading() ~7× per cold start,
-        // causing black screen jitter. The early-return guard skips if content exists.
-        loadAndCancel(DataStoreHelper.currentHomePage, false)
+        // Startup plugin events pass forceReload=false and are normally skipped by
+        // the early-return guard, so the page does not flicker on every batch.
+        // Explicit plugin reloads (hot reload, hard refresh after downloads) pass
+        // true and must refetch so the updated provider's data is shown.
+        loadAndCancel(DataStoreHelper.currentHomePage, forceReload)
         // Live cards can only be validated once the plugins that own them are loaded.
         loadResumeWatching()
         // Do not force: this event fires several times per cold start, and forcing cancels
@@ -1300,10 +1253,10 @@ class HomeViewModel : ViewModel() {
      * cricket schedule/cards too, without leaving and reopening Home.
      */
     fun reloadHomeFromUI() {
-        // skipCache is what makes ic_refresh always perform a real provider
-        // request: the saved page is not shown up front, so the user sees the
-        // loading state and then the fresh API response. Its rows are still used
-        // to fill categories that the fresh response did not return.
+        // Every load fetches fresh data (there is no disk cache to show first),
+        // so the user sees the loading state and then the fresh API response.
+        // Rows already loaded this session only fill categories that the fresh
+        // response did not return.
         loadAndCancel(
             // Displayed name can be stuck on None after a transient lookup miss;
             // fall back to the persisted selection so reload can recover it.
@@ -1566,13 +1519,21 @@ class HomeViewModel : ViewModel() {
                 }
                 val usableFallback = LiveEventSchedule.findCustomApi() ?: fallback
                 if (usableFallback != null) {
-                    // Plugins are still loading: the saved provider may still appear, so
-                    // don't publish the fallback's name or start a second homepage fetch.
-                    // Keep the saved name on screen behind the loading state; the
-                    // plugins-loaded retry loads the real provider when it registers.
+                    // Plugins are still loading (or this provider's plugin is installed
+                    // but has not registered yet — its load can take tens of seconds on
+                    // slow TVs): the saved provider may still appear, so don't publish
+                    // the fallback's name or start a second homepage fetch. Keep the
+                    // saved name on screen behind the loading state; the plugins-loaded
+                    // retry loads the real provider when it registers. The fallback is
+                    // only for a provider that is genuinely not installed.
                     val pluginsSettled =
                         PluginManager.loadedOnlinePlugins || PluginManager.isSafeMode()
-                    if (!pluginsSettled && !fromUI && preferredApiName != null) {
+                    val pluginStillLoading = preferredApiName != null &&
+                        PluginManager.isPluginInstalledForApi(preferredApiName)
+                    if (
+                        (!pluginsSettled && !fromUI && preferredApiName != null) ||
+                            pluginStillLoading
+                    ) {
                         _page.postValue(Resource.Loading())
                         _apiName.postValue(preferredApiName)
                     } else {

@@ -7,14 +7,12 @@ import android.widget.Toast
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.amap
-import com.lagradost.cloudstream3.mvvm.launchSafe
 import com.lagradost.cloudstream3.plugins.NsfwPluginStore
 import com.lagradost.cloudstream3.plugins.PluginData
 import com.lagradost.cloudstream3.plugins.PluginManager
@@ -530,9 +528,15 @@ class PluginsViewModel : ViewModel() {
     }
 
     fun updateFilteredPlugins() {
-        _filteredPlugins.postValue(
-            false to plugins.filterTvTypes().filterLang().sortByQuery(currentQuery)
-        )
+        val query = currentQuery
+        // Filtering/sorting (incl. fuzzy search) runs off the main thread so typing
+        // and opening the list cannot jank/hang a slow TV.
+        ioSafe {
+            val filtered = plugins.filterTvTypes().filterLang().sortByQuery(query)
+            if (currentQuery == query) {
+                _filteredPlugins.postValue(false to filtered)
+            }
+        }
     }
 
     fun clear() {
@@ -543,23 +547,27 @@ class PluginsViewModel : ViewModel() {
     }
 
     fun updatePluginList(context: Context?, repositories: List<RepositoryData>) =
-        viewModelScope.launchSafe {
-            if (context == null) return@launchSafe
+        ioSafe {
+            if (context == null) return@ioSafe
             Log.i(TAG, "updatePluginList = $repositories")
             updatePluginListPrivate(context, repositories)
         }
 
     fun search(query: String?) {
         currentQuery = query
-        _filteredPlugins.postValue(
-            true to plugins.filterTvTypes().filterLang().sortByQuery(query)
-        )
+        ioSafe {
+            val filtered = plugins.filterTvTypes().filterLang().sortByQuery(query)
+            // Drop stale results when the query changed while filtering.
+            if (currentQuery == query) {
+                _filteredPlugins.postValue(true to filtered)
+            }
+        }
     }
 
     /**
      * Update the list but only with the local data. Used for file management.
      * */
-    fun updatePluginListLocal() = viewModelScope.launchSafe {
+    fun updatePluginListLocal() = ioSafe {
         Log.i(TAG, "updatePluginList = local")
 
         val downloadedPlugins = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal())
