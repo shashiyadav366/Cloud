@@ -1528,6 +1528,21 @@ class HomeViewModel : ViewModel() {
                     reloadAccount()
                     return@ioSafe
                 }
+                // A reload can race the plugin (re)load that unregisters and re-registers
+                // this provider. If the requested provider is already on screen, reload
+                // that same instance instead of switching Home to the fallback section
+                // and back again when the plugin finishes loading.
+                val showingApi = currentApi
+                if (
+                    showingApi != null &&
+                        currentPage is Resource.Success &&
+                        showingApi.name == preferredApiName &&
+                        (requestedSource == null || showingApi.sourcePlugin == requestedSource)
+                ) {
+                    loadAndCancel(showingApi, skipCache = skipCache)
+                    reloadAccount()
+                    return@ioSafe
+                }
                 // A restore can point Home at an extension this device does not have,
                 // because a backup never carries plugin files. Never strand Home on
                 // "None" when something is usable: show the in-app live section when
