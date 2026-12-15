@@ -836,7 +836,13 @@ object PluginManager {
                 logError(t)
             }
 
-            val loader = PathClassLoader(filePath, context.classLoader)
+            // Extensions built against newer SDKs may reference APIs that do not exist on
+            // Android 5/6. Load a patched cache copy when necessary, but keep using the
+            // original path for identity, unload and update bookkeeping.
+            val loaderFile = PluginDexCompat.prepare(file)
+            val loaderPath = loaderFile.absolutePath
+
+            val loader = PathClassLoader(loaderPath, context.classLoader)
             var manifest: BasePlugin.Manifest
             loader.getResourceAsStream("manifest.json").use { stream ->
                 if (stream == null) {
@@ -876,7 +882,7 @@ object PluginManager {
                 val assets = AssetManager::class.java.getDeclaredConstructor().newInstance()
                 val addAssetPath =
                     AssetManager::class.java.getMethod("addAssetPath", String::class.java)
-                addAssetPath.invoke(assets, file.absolutePath)
+                addAssetPath.invoke(assets, loaderPath)
 
                 @Suppress("DEPRECATION")
                 (pluginInstance as? Plugin)?.resources = Resources(
