@@ -37,6 +37,8 @@ ksoup = "0.2.6"
 ktor = "3.5.0"
 libass = "1.0.0"
 lifecycleKtx = "2.9.4"
+# Pinned for Android 5 (API 21): material 1.14.0 and media3 1.9.0+ require minSdk 23.
+# nextlib has no 1.8.1 release.
 material = "1.14.0-alpha05"
 media3 = "1.8.0"
 navigationKtx = "2.9.8"
