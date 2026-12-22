@@ -363,6 +363,7 @@ class HomeScrollAdapter(
                     maxLines = 2
                 }
                 binding.homeScrollPreviewTitle.text = cleanSliderTitle(item.name).html()
+                binding.homeScrollPreviewTitle.setLiveDotIndicator(item.isLiveDotCard())
 
                 bindLogo(
                     url = item.logoUrl,

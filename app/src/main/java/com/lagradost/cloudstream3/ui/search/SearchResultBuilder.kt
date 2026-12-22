@@ -28,6 +28,7 @@ import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.isMovieType
+import com.lagradost.cloudstream3.providers.customlivestream.CustomLiveStreamApi
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
@@ -321,6 +322,8 @@ object SearchResultBuilder {
 
         val badgeCard = card as? CardBadgeSearchResponse
         thumbBackground?.isVisible = badgeCard != null
+        // Clear any live dot a recycled card title may still carry.
+        cardText?.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0)
         badgeView?.isVisible = false
         statusDot?.isVisible = false
         metaView?.isVisible = false
@@ -533,6 +536,37 @@ object SearchResultBuilder {
                     textFlag?.apply {
                         isVisible = true
                         text = flagEmoji
+                    }
+                }
+                // The in-app live provider's cricket and sports cards get the
+                // same red live dot + LIVE label the PlayFy/Cricify cards show.
+                // Their in-card content is scaled by the same scalePublicCard()
+                // path from HomeChildItemAdapter, so both look identical.
+                val path = card.url.lowercase()
+                if (card.apiName == CustomLiveStreamApi.SOURCE &&
+                    ("/cricket/" in path || "/sports/" in path)
+                ) {
+                    // The status row lives inside card_team_row, which is hidden
+                    // for plain live cards - show it so the dot can render.
+                    teamRow?.isVisible = true
+                    statusDot?.apply {
+                        isVisible = true
+                        backgroundTintList =
+                            ColorStateList.valueOf(Color.parseColor("#FFFF4438"))
+                    }
+                    badgeView?.apply {
+                        text = "LIVE"
+                        background = null
+                        isVisible = true
+                    }
+                    // Same dot before the card title, with the same 4dp gap the
+                    // slider title uses.
+                    cardText?.apply {
+                        setCompoundDrawablesWithIntrinsicBounds(
+                            R.drawable.bg_live_dot_red, 0, 0, 0
+                        )
+                        compoundDrawablePadding =
+                            (4 * resources.displayMetrics.density).toInt()
                     }
                 }
             }

@@ -5,9 +5,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.CardBadgeSearchResponse
+import com.lagradost.cloudstream3.LiveSearchResponse
+import com.lagradost.cloudstream3.providers.customlivestream.CustomLiveStreamApi
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.HomeRemoveGridBinding
@@ -260,12 +263,26 @@ open class HomeChildItemAdapter(
             nextFocusUp,
             nextFocusDown
         )
-        if (item is CardBadgeSearchResponse) {
+        // Badge cards and the in-app live provider's cricket/sports cards share
+        // the same in-card overlay (● LIVE), so they share the same scaling.
+        val isLiveDotCard = item is LiveSearchResponse &&
+            item.apiName == CustomLiveStreamApi.SOURCE &&
+            (item.url.contains("/cricket/", true) || item.url.contains("/sports/", true))
+        if (item is CardBadgeSearchResponse || isLiveDotCard) {
             val density = holder.itemView.resources.displayMetrics.density
-            SearchResultBuilder.scalePublicCard(
-                holder.itemView,
-                SearchResultBuilder.getPublicCardScale(setWidth, setHeight, density),
-            )
+            val scale = SearchResultBuilder.getPublicCardScale(setWidth, setHeight, density)
+            SearchResultBuilder.scalePublicCard(holder.itemView, scale)
+            if (isLiveDotCard) {
+                // Match the overlay dot size exactly: same 6dp base, same card scale.
+                val title = holder.itemView.findViewById<TextView>(R.id.imageText)
+                title?.compoundDrawables?.getOrNull(0)?.let { dot ->
+                    val size = (6f * scale * density).roundToInt().coerceAtLeast(1)
+                    dot.setBounds(0, 0, size, size)
+                    title.setCompoundDrawables(dot, null, null, null)
+                    title.compoundDrawablePadding =
+                        (4 * scale * density).roundToInt()
+                }
+            }
         }
 
         holder.itemView.tag = position
