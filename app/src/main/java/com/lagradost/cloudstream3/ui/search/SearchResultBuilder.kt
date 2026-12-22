@@ -559,15 +559,10 @@ object SearchResultBuilder {
                         background = null
                         isVisible = true
                     }
-                    // Same dot before the card title, with the same 4dp gap the
-                    // slider title uses.
-                    cardText?.apply {
-                        setCompoundDrawablesWithIntrinsicBounds(
-                            R.drawable.bg_live_dot_red, 0, 0, 0
-                        )
-                        compoundDrawablePadding =
-                            (4 * resources.displayMetrics.density).toInt()
-                    }
+                    // The title itself is a centered, match_parent TextView, so a
+                    // compound drawable would sit at the far left while the text
+                    // stays centered. HomeChildItemAdapter instead prepends the
+                    // dot inline (ImageSpan), keeping dot and name together.
                 }
             }
 

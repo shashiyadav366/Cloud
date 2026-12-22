@@ -3,6 +3,9 @@ package com.lagradost.cloudstream3.ui.result
 import android.animation.Animator
 import android.annotation.SuppressLint
 import android.app.Dialog
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -849,6 +852,21 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
+                        backgroundPosterBlur.apply {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                isVisible = true
+                                setRenderEffect(
+                                    RenderEffect.createBlurEffect(
+                                        24f * resources.displayMetrics.density,
+                                        24f * resources.displayMetrics.density,
+                                        Shader.TileMode.CLAMP,
+                                    )
+                                )
+                                loadImage(d.posterBackgroundImage, headers = d.posterHeaders)
+                            } else {
+                                isVisible = false
+                            }
+                        }
 
                         bindLogo(
                             url = d.logoUrl,
@@ -895,11 +913,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultLoading.isVisible = data is Resource.Loading
 
                 resultLoadingError.isVisible = data is Resource.Failure
-                if (data is Resource.Failure) {
-                    // TV remotes can only click the focused view, and focus is lost when
-                    // the loading views hide. Put focus on Retry so OK actually reloads.
-                    resultLoadingError.post { resultReloadConnectionerror.requestFocus() }
-                }
                 //resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
             }
         }

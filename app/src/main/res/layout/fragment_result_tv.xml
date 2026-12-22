@@ -23,18 +23,25 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
     <FrameLayout
         android:id="@+id/background_poster_holder"
         android:layout_width="match_parent"
-        android:layout_height="275dp"
+        android:layout_height="400dp"
         android:visibility="visible">
 
+        <!-- Blurred copy behind the uncropped art when orientations differ. -->
+        <ImageView
+            android:id="@+id/background_poster_blur"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.8"
+            android:scaleType="centerCrop" />
 
-        <com.lagradost.cloudstream3.utils.PercentageCropImageView
+        <!-- Same orientation handling as the home slider. -->
+        <com.lagradost.cloudstream3.ui.home.SliderArtImageView
             android:id="@+id/background_poster"
             android:layout_width="match_parent"
-            android:layout_height="275dp"
+            android:layout_height="match_parent"
             android:layout_gravity="center"
             android:alpha="0.8"
-            android:scaleType="matrix"
-            app:cropYCenterOffsetPct="0.20"
+            android:scaleType="fitCenter"
             tools:src="@drawable/profile_bg_dark_blue" />
 
         <ImageView

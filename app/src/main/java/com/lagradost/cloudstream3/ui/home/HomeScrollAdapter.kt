@@ -357,6 +357,7 @@ class HomeScrollAdapter(
                     posterUrl,
                     item.posterHeaders,
                 )
+                binding.homeScrollPreviewLive.isVisible = item.isLiveDotCard()
                 binding.homeScrollPreviewTags.apply {
                     text = item.tags?.joinToString(" • ") ?: ""
                     isGone = item.tags.isNullOrEmpty()
@@ -374,6 +375,7 @@ class HomeScrollAdapter(
             }
 
             is HomeScrollViewTvBinding -> {
+                binding.homeScrollPreviewLive.isVisible = item.isLiveDotCard()
                 binding.homeScrollPreviewForeground.isFocusable = false
                 binding.homeScrollPreviewForeground.setOnClickListener { view ->
                     callback.invoke(view, position, item)

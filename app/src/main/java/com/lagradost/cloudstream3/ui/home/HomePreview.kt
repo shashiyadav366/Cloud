@@ -70,7 +70,8 @@ fun TextView.setLiveDotIndicator(show: Boolean) {
     setCompoundDrawablesWithIntrinsicBounds(
         if (show) R.drawable.bg_live_dot_red else 0, 0, 0, 0
     )
-    compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
+    // One alphabet (space) gap between the dot and the title.
+    compoundDrawablePadding = paint.measureText(" ").toInt().coerceAtLeast(1)
 }
 
 /**

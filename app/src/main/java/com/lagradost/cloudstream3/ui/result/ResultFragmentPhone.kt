@@ -5,6 +5,9 @@ import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -921,6 +924,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             )
                         }
                     }
+                    resultPosterBackgroundBlur.apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            isVisible = true
+                            setRenderEffect(
+                                RenderEffect.createBlurEffect(
+                                    24f * resources.displayMetrics.density,
+                                    24f * resources.displayMetrics.density,
+                                    Shader.TileMode.CLAMP,
+                                )
+                            )
+                            loadImage(d.posterBackgroundImage, headers = d.posterHeaders)
+                        } else {
+                            isVisible = false
+                        }
+                    }
 
                     bindLogo(
                         url = d.logoUrl,
@@ -1002,12 +1020,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 resultLoadingError.isVisible = data is Resource.Failure
                 resultErrorText.isVisible = data is Resource.Failure
                 resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
-                if (data is Resource.Failure) {
-                    // TV remotes can only click the focused view, and focus is lost when
-                    // the loading views hide. Put focus on Retry so OK actually reloads.
-                    // This fragment also covers TV boxes detected as the phone layout.
-                    resultLoadingError.post { resultReloadConnectionerror.requestFocus() }
-                }
 
                 resultTitle.setOnLongClickListener {
                     clipboardHelper(

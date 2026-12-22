@@ -4,8 +4,12 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.CardBadgeSearchResponse
@@ -273,14 +277,21 @@ open class HomeChildItemAdapter(
             val scale = SearchResultBuilder.getPublicCardScale(setWidth, setHeight, density)
             SearchResultBuilder.scalePublicCard(holder.itemView, scale)
             if (isLiveDotCard) {
-                // Match the overlay dot size exactly: same 6dp base, same card scale.
+                // Inline dot before the name (like the slider title). The title
+                // TextView is centered and match_parent, so an ImageSpan keeps
+                // dot and name together instead of pinning the dot to the edge.
                 val title = holder.itemView.findViewById<TextView>(R.id.imageText)
-                title?.compoundDrawables?.getOrNull(0)?.let { dot ->
+                val dot = ContextCompat.getDrawable(
+                    holder.itemView.context,
+                    R.drawable.bg_live_dot_red,
+                )?.mutate()
+                if (title != null && dot != null) {
                     val size = (6f * scale * density).roundToInt().coerceAtLeast(1)
                     dot.setBounds(0, 0, size, size)
-                    title.setCompoundDrawables(dot, null, null, null)
-                    title.compoundDrawablePadding =
-                        (4 * scale * density).roundToInt()
+                    title.text = SpannableStringBuilder()
+                        .append(" ", ImageSpan(dot, ImageSpan.ALIGN_CENTER), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        .append(" ")
+                        .append(item.name)
                 }
             }
         }
