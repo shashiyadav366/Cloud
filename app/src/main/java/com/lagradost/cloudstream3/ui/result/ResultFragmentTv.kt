@@ -849,12 +849,15 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                             R.drawable.profile_bg_teal
                         ).random()
 
+                        // Same orientation rule as the home slider on TV.
+                        backgroundPoster.forceSlotWide = true
                         backgroundPoster.loadImage(d.posterBackgroundImage, headers = d.posterHeaders) {
                             error { getImageFromDrawable(context ?: return@error null, error) }
                         }
                         backgroundPosterBlur.apply {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                 isVisible = true
+                                alpha = 1f
                                 setRenderEffect(
                                     RenderEffect.createBlurEffect(
                                         24f * resources.displayMetrics.density,
@@ -862,10 +865,14 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                                         Shader.TileMode.CLAMP,
                                     )
                                 )
-                                loadImage(d.posterBackgroundImage, headers = d.posterHeaders)
                             } else {
-                                isVisible = false
+                                // No GPU blur before Android 12: keep a dimmed
+                                // copy of the art instead of hiding the layer,
+                                // which left the letterbox area plain black.
+                                isVisible = true
+                                alpha = 0.4f
                             }
+                            loadImage(d.posterBackgroundImage, headers = d.posterHeaders)
                         }
 
                         bindLogo(

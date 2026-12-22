@@ -262,10 +262,19 @@ class HomeScrollAdapter(
         foreground: SliderArtImageView,
         ambient: View,
         blur: ImageView,
+        badge: View?,
         posterUrl: String?,
         posterHeaders: Map<String, String>?,
     ) {
         foreground.tag = posterUrl
+        foreground.onArtRectChanged = badge?.let { b ->
+            {
+                val r = foreground.visibleArtRect
+                val density = b.resources.displayMetrics.density
+                b.translationX = r.left + 8f * density
+                b.translationY = r.top + 8f * density
+            }
+        }
         // TV keeps an 8% safe area at both edges of a filled card (horizontal
         // cards on wide slots); the phone layout is already good with a plain
         // top anchor.
@@ -324,6 +333,18 @@ class HomeScrollAdapter(
                             blur.isVisible = false
                             BaseAdapter.clearImage(blur)
                         }
+                        // Keep the badge on the artwork itself: when the image is
+                        // letterboxed the frame's corner is outside the picture.
+                        badge?.let { b ->
+                            val r = foreground.visibleArtRect
+                            val density = b.resources.displayMetrics.density
+                            // TV and tablets get an extra 10dp top offset.
+                            val isLargeScreen = isLayout(TV or EMULATOR) ||
+                                foreground.resources.configuration.screenWidthDp >= 600
+                            val topGap = if (isLargeScreen) 18f else 8f
+                            b.translationX = r.left + 8f * density
+                            b.translationY = r.top + topGap * density
+                        }
                     }
                 }
             )
@@ -354,6 +375,7 @@ class HomeScrollAdapter(
                     binding.homeScrollPreviewForeground,
                     binding.homeScrollPreviewAmbient,
                     binding.homeScrollPreviewBlur,
+                    binding.homeScrollPreviewLive,
                     posterUrl,
                     item.posterHeaders,
                 )
@@ -384,6 +406,7 @@ class HomeScrollAdapter(
                     binding.homeScrollPreviewForeground,
                     binding.homeScrollPreviewAmbient,
                     binding.homeScrollPreviewBlur,
+                    binding.homeScrollPreviewLive,
                     posterUrl,
                     item.posterHeaders,
                 )

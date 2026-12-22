@@ -913,6 +913,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             )
                         }
                     }
+                    // Same orientation rule as the home slider: on phones
+                    // vertical art fills (horizontal is centered with blur),
+                    // while tablets (600dp+) count as wide like TV.
+                    resultPosterBackground.forceSlotWide =
+                        resources.configuration.screenWidthDp >= 600
                     resultPosterBackground.loadImage(
                         d.posterBackgroundImage,
                         headers = d.posterHeaders
