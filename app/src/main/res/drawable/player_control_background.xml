@@ -2,12 +2,14 @@
 <!-- Drawable counterpart of @color/player_control_background for use as a
      background/windowBackground. Android 5 (API 21/22) cannot parse a color
      state list as a drawable ("<item> tag requires a 'drawable' attribute"),
-     which crashed player layout inflation on old TVs. The shape is opaque;
-     the color version keeps the 0.75 alpha for color-only usages. -->
+     which crashed player layout inflation on old TVs. A plain shape with an
+     explicit 75% alpha color parses on API 21 while keeping the same
+     translucency as the color version (0.75 over @color/primaryBlackBackground
+     #111111). -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape>
-            <solid android:color="?attr/primaryBlackBackground" />
+            <solid android:color="#BF111111" />
         </shape>
     </item>
 </selector>
