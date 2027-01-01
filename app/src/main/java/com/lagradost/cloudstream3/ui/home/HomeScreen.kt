@@ -140,6 +140,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.throwAbleToResource
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.providers.customlivestream.CustomLiveStreamVisibility
 import com.lagradost.cloudstream3.syncproviders.AccountManager
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_PLAY_FILE
@@ -225,6 +226,7 @@ import com.lagradost.cloudstream4.viewmodels.HomeAction
 import com.lagradost.cloudstream4.viewmodels.HomeEffect
 import com.lagradost.cloudstream4.viewmodels.HomeState
 import com.lagradost.cloudstream4.viewmodels.HomeViewModel
+import com.lagradost.cloudstream4.Database
 import com.lagradost.cloudstream4.viewmodels.ImmutableAPI
 import com.lagradost.cloudstream4.viewmodels.ImmutableBookmarkSet
 import com.lagradost.cloudstream4.viewmodels.ImmutableHero
@@ -276,12 +278,27 @@ object ContinueWatching : PlatformAccountRepository {
     fun get(account: Int, id: Int): ImmutableSearchResponse? {
         val folder = "$account/$RESULT_RESUME_WATCHING"
 
+        // Local entries may be plugin-scoped ("<id>|<scope>", see
+        // DataStoreHelper.resumeWatchingKey). Prefer the flat entry, then the
+        // newest scoped entry for this id.
         val resume = getKey<DownloadObjects.ResumeWatching>(
             folder,
             id.toString(),
-        ) ?: return null
+        ) ?: getKeys(folder)?.mapNotNull { key ->
+            val entryKey = key.removePrefix("$folder/")
+            if (!entryKey.startsWith("$id|")) return@mapNotNull null
+            getKey<DownloadObjects.ResumeWatching>(folder, entryKey)
+        }?.maxByOrNull { it.updateTime } ?: return null
 
+        // Headers are scoped the same way (DataStoreHelper.headerCacheKey);
+        // fall back to the legacy flat key for unscoped entries.
+        val headerKey =
+            com.lagradost.cloudstream3.utils.DataStoreHelper.headerCacheKey(
+                resume.parentId, resume.sourcePlugin
+            )
         val headerCache = getKey<DownloadObjects.DownloadHeaderCached>(
+            DOWNLOAD_HEADER_CACHE, headerKey
+        ) ?: getKey<DownloadObjects.DownloadHeaderCached>(
             DOWNLOAD_HEADER_CACHE, resume.parentId.toString()
         )
 
@@ -290,10 +307,12 @@ object ContinueWatching : PlatformAccountRepository {
             // Because downloads automatically pruned outdated download headers we
             // removed resume watching data. We should restore the data for affected users.
             val oldData = getKey<DownloadObjects.DownloadHeaderCached>(
+                DOWNLOAD_HEADER_CACHE_BACKUP, headerKey
+            ) ?: getKey<DownloadObjects.DownloadHeaderCached>(
                 DOWNLOAD_HEADER_CACHE_BACKUP, resume.parentId.toString()
             ) ?: return null
             // Restore data
-            setKey(DOWNLOAD_HEADER_CACHE, resume.parentId.toString(), oldData)
+            setKey(DOWNLOAD_HEADER_CACHE, headerKey, oldData)
             oldData
         } else {
             headerCache
@@ -329,6 +348,13 @@ object ContinueWatching : PlatformAccountRepository {
         val folder = "$account/$RESULT_RESUME_WATCHING"
         if (value == null) {
             removeKey(folder, id.toString())
+            // Also drop plugin-scoped variants, otherwise sync() would
+            // resurrect the entry from a scoped key.
+            getKeys(folder)?.forEach { key ->
+                if (key.removePrefix("$folder/").startsWith("$id|")) {
+                    removeKey(folder, key.removePrefix("$folder/"))
+                }
+            }
             flow.update { flowValue ->
                 flowValue.edit(account) {
                     removing(id)
@@ -371,7 +397,8 @@ object ContinueWatching : PlatformAccountRepository {
         val folder = "$account/$RESULT_RESUME_WATCHING/"
         val keys = getKeys(folder) ?: return persistentMapOf()
         return keys.mapNotNull { key ->
-            val id = key.removePrefix(folder).toIntOrNull() ?: return@mapNotNull null
+            val id = key.removePrefix(folder).substringBefore('|').toIntOrNull()
+                ?: return@mapNotNull null
             id to (get(account, id) ?: return@mapNotNull null)
         }.toMap().toPersistentMap()
     }
@@ -543,6 +570,14 @@ object AndroidRepository : PlatformRepository {
 
     override val continueWatching = ContinueWatching
     override val bookmarks = Bookmarks
+
+    override fun getAllApis(database: Database): List<ImmutableAPI> {
+        // The custom-live builtin lives in its own registry and is mirrored
+        // into apis only while enabled; re-assert registration so the new
+        // home enumerates exactly the same providers as the local home.
+        CustomLiveStreamVisibility.ensureRegistered()
+        return super<PlatformRepository>.getAllApis(database)
+    }
 }
 
 @Suppress("unused")
